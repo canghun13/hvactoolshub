@@ -11,19 +11,16 @@
   const calculate = () => {
     const unit = form.elements.unit.value;
     const mode = form.elements.mode.value;
-    const load = Number(form.elements.load.value);
-    const hours = Number(form.elements.hours.value);
-    const cop = Number(form.elements.cop.value);
-    const rate = Number(form.elements.rate.value);
     const message = form.querySelector('[data-heat-pump-message]');
     form.querySelector('[data-load-unit]').textContent = unit === 'si' ? 'kW thermal' : 'BTU/h';
     form.querySelector('[data-thermal-unit]').textContent = unit === 'si' ? 'kWh thermal' : 'BTU thermal';
     form.querySelectorAll('[data-heating-only]').forEach(element => { element.hidden = mode !== 'heating'; });
-    if (![load, hours, cop, rate].every(Number.isFinite) || load <= 0 || hours <= 0 || cop <= 0 || rate < 0 || cop > 20) {
+    if (!['us', 'si'].includes(unit) || !['heating', 'cooling'].includes(mode) || !form.checkValidity()) {
       clear();
-      message.textContent = 'Enter a positive load, runtime, and COP from 0 to 20, plus a non-negative electricity rate.';
+      message.textContent = 'Check the unit and mode and enter all required values within the input limits. A zero electricity rate is allowed.';
       return;
     }
+    const [load, hours, cop, rate] = ['load', 'hours', 'cop', 'rate'].map(name => Number(form.elements[name].value));
     const thermalKwh = unit === 'si' ? load * hours : load * hours / 3412.141633;
     const electricalKwh = thermalKwh / cop;
     const cost = electricalKwh * rate;
@@ -35,6 +32,9 @@
       const resistanceCost = thermalKwh * rate;
       output('resistanceCost', resistanceCost, 2);
       output('savings', resistanceCost - cost, 2);
+    } else {
+      form.querySelector('[data-result="resistanceCost"]').value = '';
+      form.querySelector('[data-result="savings"]').value = '';
     }
     message.textContent = mode === 'heating' ? 'Estimated electricity use and cost at the stated heating load and COP. The comparison assumes resistance heat at COP 1.' : 'Estimated electricity use and cost at the stated cooling load and COP.';
   };
@@ -43,9 +43,14 @@
   form.querySelectorAll('input,select').forEach(element => element.addEventListener(element.tagName === 'SELECT' ? 'change' : 'input', () => {
     if (element.name === 'unit') {
       const nextUnit = form.elements.unit.value;
-      const load = Number(form.elements.load.value);
-      if (Number.isFinite(load) && load > 0 && nextUnit !== previousUnit) form.elements.load.value = nextUnit === 'si' ? (load * 0.0002930710702).toFixed(4) : (load / 0.0002930710702).toFixed(2);
-      previousUnit = nextUnit;
+      const load = form.elements.load;
+      if (['us', 'si'].includes(nextUnit)) {
+        if (load.validity.valid && nextUnit !== previousUnit) {
+          const value = Number(load.value);
+          load.value = nextUnit === 'si' ? (value * 0.0002930710702).toFixed(4) : (value / 0.0002930710702).toFixed(2);
+        }
+        previousUnit = nextUnit;
+      }
     }
     calculate();
   }));
