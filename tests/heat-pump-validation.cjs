@@ -120,8 +120,7 @@ const date = html.match(/name="updated_date" content="([^"]+)"/)[1];
 const latest = home.match(/<section class="section home-latest" aria-labelledby="latest-title">[\s\S]*?<\/section>/)[0];
 const cards = [...latest.matchAll(/href="([^"]+)" data-updated-date="([^"]+)"/g)];
 eq(cards.filter(m => m[1] === slug).length, 1, 'one Heat Pump card in Latest');
-eq(cards[0][1], slug, 'Heat Pump is the latest update');
-eq(cards[0][2], date, 'Latest follows the Tool date');
+eq(cards.find(m => m[1] === slug)?.[2], date, 'Heat Pump Latest entry follows the Tool date');
 eq(cards.every((m,i) => i === 0 || cards[i-1][2] >= m[2]), true, 'Latest dates descend');
 for (const [url, expected] of [[slug,date],['/',home.match(/name="updated_date" content="([^"]+)"/)[1]]]) {
   const entry = [...sitemap.matchAll(/<url>[\s\S]*?<\/url>/g)].find(m => m[0].includes('<loc>https://hvactoolshub.com'+url+'</loc>'));

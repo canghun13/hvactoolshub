@@ -14,12 +14,67 @@
     const unit = form.querySelector(`[data-result="${result}"]`)?.nextElementSibling;
     if (unit) unit.textContent = value;
   };
+  const syncFanLawMode = form => {
+    const mode = form.elements.mode.value;
+    form.querySelectorAll('[data-fan-mode]').forEach(group => {
+      group.hidden = group.dataset.fanMode !== mode;
+      group.querySelectorAll('input, select').forEach(control => { control.disabled = group.hidden; });
+    });
+    form.querySelectorAll('[data-fan-limit-unit]').forEach(label => {
+      const us = form.elements.limitUnit.value === 'us';
+      label.textContent = label.dataset.fanLimitUnit === 'power' ? (us ? 'hp' : 'kW') : (us ? 'in' : 'mm');
+    });
+  };
+
+  const calculateSheaveBound = form => {
+    const unit = form.elements.limitUnit.value;
+    const diameter = number(form, 'limitDiameter');
+    const basePower = number(form, 'limitBasePower');
+    const capPower = number(form, 'limitCapPower');
+    const baseSpeed = form.elements.limitBaseSpeed.value;
+    const capSpeed = form.elements.limitCapSpeed.value;
+    if (!['us', 'si'].includes(unit)) return message(form, 'Select a supported unit system.');
+    if (!validPositive([diameter, basePower, capPower])) return message(form, 'Enter positive pitch diameter and fan-shaft power values.');
+    if ((baseSpeed === '') !== (capSpeed === '')) return message(form, 'Enter both RPM values or leave both blank to screen on power alone.');
+    const useSpeed = baseSpeed !== '';
+    if (useSpeed && !validPositive([+baseSpeed, +capSpeed])) return message(form, 'Enter positive fan RPM values.');
+
+    const powerRatio = Math.cbrt(capPower / basePower);
+    const speedRatio = useSpeed ? +capSpeed / +baseSpeed : Infinity;
+    const ratio = Math.min(powerRatio, speedRatio);
+    const bound = diameter / ratio;
+    const estimatedPower = Math.min(capPower, basePower * ratio ** 3);
+    const estimatedRpm = useSpeed ? Math.min(+capSpeed, +baseSpeed * ratio) : null;
+    if (!validPositive([bound, estimatedPower, ...(useSpeed ? [estimatedRpm] : [])])) {
+      return message(form, 'The inputs do not yield a finite modeled bound.');
+    }
+    output(form, 'limitDiameter', bound, 6);
+    output(form, 'limitSpeedChange', (ratio - 1) * 100, 2);
+    if (estimatedPower < 0.000001) form.querySelector('[data-result="limitPower"]').value = estimatedPower.toExponential(3);
+    else output(form, 'limitPower', estimatedPower, 6);
+    if (useSpeed) output(form, 'limitRpm', estimatedRpm, 4);
+    else form.querySelector('[data-result="limitRpm"]').value = 'Not evaluated';
+    const scope = !useSpeed ? 'Shaft power only; no RPM check' :
+      Math.abs(powerRatio - speedRatio) <= Math.max(powerRatio, speedRatio) * 1e-12 ? 'Shaft power and fan RPM' :
+      powerRatio < speedRatio ? 'Shaft power' : 'Fan RPM';
+    form.querySelector('[data-result="limitBasis"]').value = scope + ' (model only)';
+    setUnitText(form, 'limitDiameter', unit === 'us' ? 'in' : 'mm');
+    setUnitText(form, 'limitPower', unit === 'us' ? 'hp' : 'kW');
+    setUnitText(form, 'limitRpm', useSpeed ? 'RPM' : '');
+    message(form, ratio < 1
+      ? 'The current operating point exceeds at least one entered cap in this model. The modeled bound requires lower speed, not an approved adjustment.'
+      : 'This is an approximate screening bound, not an approved sheave size or motor-load check. Verify the fan curve, OEM and drive limits, and actual load.');
+  };
 
   const calculate = form => {
     clear(form);
     message(form, '');
     const kind = form.dataset.beltDrive;
     if (!form.checkValidity()) return message(form, 'Enter positive values within the displayed input ranges.');
+    if (kind === 'fan-law' && form.elements.mode) {
+      if (form.elements.mode.value === 'limit') return calculateSheaveBound(form);
+      if (form.elements.mode.value !== 'scale') return message(form, 'Select a supported calculation mode.');
+    }
     const units = kind === 'fan-law' ? ['us', 'si'] : ['in', 'mm'];
     if (!units.includes(form.elements.unit.value)) return message(form, 'Select a supported unit system.');
 
@@ -102,6 +157,8 @@
   };
 
   document.querySelectorAll('form[data-belt-drive]').forEach(form => {
+    const mode = form.dataset.beltDrive === 'fan-law' && form.elements.mode;
+    if (mode) syncFanLawMode(form);
     form.addEventListener('submit', event => { event.preventDefault(); calculate(form); });
     form.addEventListener('input', () => {
       clear(form);
@@ -109,8 +166,25 @@
         ? 'Inputs changed. Calculate again to update the results.'
         : 'Enter positive values within the displayed input ranges.');
     });
-    form.addEventListener('reset', () => window.setTimeout(() => { clear(form); message(form, 'Enter values and calculate.'); }, 0));
-    form.querySelectorAll('select').forEach(select => select.addEventListener('change', () => calculate(form)));
+    form.addEventListener('reset', () => window.setTimeout(() => {
+      if (mode) syncFanLawMode(form);
+      clear(form);
+      message(form, 'Enter values and calculate.');
+    }, 0));
+    form.querySelectorAll('select').forEach(select => select.addEventListener('change', () => {
+      if (mode && select === form.elements.limitUnit) {
+        ['limitDiameter', 'limitBasePower', 'limitCapPower'].forEach(name => { form.elements[name].value = ''; });
+        syncFanLawMode(form);
+        clear(form);
+        return message(form, 'Enter pitch diameter and power in the selected units. RPM inputs are unchanged.');
+      }
+      if (mode && select === mode) {
+        syncFanLawMode(form);
+        clear(form);
+        return message(form, 'Enter values and calculate.');
+      }
+      calculate(form);
+    }));
     calculate(form);
   });
 })();

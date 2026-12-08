@@ -12,13 +12,17 @@ const ok = (value,label) => { assert.ok(value,label); checks++; };
 const attrs = tag => Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1],m[2]]));
 function fixture(file) {
   const html = fs.readFileSync(path.join(root, 'tool', file+'.html'), 'utf8');
+  // The dedicated fan-law mode suite exercises the complete two-mode form.
+  const legacyControls = file === 'fan-law-calculator'
+    ? html.match(/<div data-fan-mode="scale">[\s\S]+?(?=<div data-fan-mode="limit")/)[0]
+    : html;
   const controls = {}, defaults = {}, outputs = {}, events = {}, note = {textContent:''};
-  for (const match of html.matchAll(/<input\b[^>]*>/g)) {
+  for (const match of legacyControls.matchAll(/<input\b[^>]*>/g)) {
     const a=attrs(match[0]);
     controls[a.name]={value:a.value, min:Number(a.min), max:Number(a.max), step:a.step, required:/\brequired\b/.test(match[0])};
     defaults[a.name]=a.value;
   }
-  const options=[...html.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]);
+  const options=[...legacyControls.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]);
   const select={value:options[0],events:{},addEventListener(k,fn){this.events[k]=fn;}};
   controls.unit=select;
   for (const m of html.matchAll(/<output data-result="([^"]+)"/g)) outputs[m[1]]={value:'',nextElementSibling:{textContent:''}};
